@@ -6,11 +6,15 @@ struct ContentView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \Subscription.name) private var subscriptions: [Subscription]
+    @Query(sort: \Category.name) private var categories: [Category]
 
     @State private var adding = false
     @State private var editing: Subscription?
+    @State private var filterCategory: String? = nil
+    @State private var showWeekly = false
     @State private var weekOffset = 0
-    @State private var selectedDay: Date?
+    @State private var selectedYear = Calendar.current.component(.year, from: .now)
+    @State private var selectedMonth = Calendar.current.component(.month, from: .now)
 
     private let calendar = Calendar.current
     private let slateBlue = Color(red: 41 / 255.0, green: 68 / 255.0, blue: 95 / 255.0)
@@ -24,14 +28,107 @@ struct ContentView: View {
         subscriptions.reduce(0) { $0 + $1.monthlyFee }
     }
 
+    private var selectedMonthStart: Date {
+        calendar.date(from: DateComponents(year: selectedYear, month: selectedMonth, day: 1)) ?? .now
+    }
+
+    private var paymentDaysInMonth: [Date] {
+        let start = selectedMonthStart
+        guard let end = calendar.date(byAdding: DateComponents(month: 1, day: -1), to: start) else { return [] }
+        var days = Set<Date>()
+        for subscription in subscriptions {
+            if let payDate = Subscription.paymentDate(
+                from: subscription.firstPayment,
+                isYearly: subscription.isYearly,
+                onOrAfter: start,
+                includeFirst: true
+            ), payDate <= end {
+                days.insert(payDate)
+            }
+        }
+        return days.sorted()
+    }
+
+    private var calendarDays: [Date?] {
+        let start = selectedMonthStart
+        let weekday = calendar.component(.weekday, from: start)
+        let leadingBlanks = (weekday + 5) % 7
+        let daysInMonth = calendar.range(of: .day, in: .month, for: start)?.count ?? 30
+        var days: [Date?] = Array(repeating: nil, count: leadingBlanks)
+        for i in 0..<daysInMonth {
+            days.append(calendar.date(byAdding: .day, value: i, to: start))
+        }
+        while days.count % 7 != 0 { days.append(nil) }
+        return days
+    }
+
     private var weekDays: [Date] {
         let today = calendar.startOfDay(for: .now)
         let weekday = calendar.component(.weekday, from: today)
         let daysSinceMonday = (weekday + 5) % 7
         let offset = weekOffset * 7 - daysSinceMonday
+        return (0..<7).compactMap { calendar.date(byAdding: .day, value: offset + $0, to: today) }
+    }
 
-        return (0..<7).compactMap { day in
-            calendar.date(byAdding: .day, value: offset + day, to: today)
+    private var paymentDaysInWeek: [Date] {
+        weekDays.filter { day in
+            subscriptions.contains { sub in
+                Subscription.paymentDate(from: sub.firstPayment, isYearly: sub.isYearly,
+                                         onOrAfter: day, includeFirst: true) == day
+            }
+        }
+    }
+
+    private func daysUntil(_ date: Date) -> Int {
+        calendar.dateComponents([.day], from: calendar.startOfDay(for: .now), to: date).day ?? 0
+    }
+
+    private func urgencyColor(for date: Date) -> Color {
+        let days = daysUntil(date)
+        if days < 0 { return .red }
+        if days <= 3 { return .orange }
+        return .clear
+    }
+
+    private var weekdayHeader: some View {
+        HStack(spacing: 0) {
+            ForEach(["월","화","수","목","금","토","일"], id: \.self) { s in
+                Text(s).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func calendarCell(day: Date, hasPayment: Bool) -> some View {
+        VStack(spacing: 2) {
+            Text(day, format: .dateTime.day())
+                .font(.subheadline)
+                .fontWeight(calendar.isDateInToday(day) ? .bold : .regular)
+                .foregroundStyle(calendar.isDateInToday(day) ? accent : .primary)
+            Circle()
+                .fill(hasPayment ? accent : Color.clear)
+                .frame(width: 5, height: 5)
+        }
+        .frame(maxWidth: .infinity, minHeight: 40)
+    }
+
+    @ViewBuilder
+    private func paymentSections(for days: [Date]) -> some View {
+        ForEach(days, id: \.self) { day in
+            Section {
+                ForEach(subscriptions.filter {
+                    Subscription.paymentDate(from: $0.firstPayment, isYearly: $0.isYearly,
+                                             onOrAfter: day, includeFirst: true) == day
+                }) { sub in
+                    HStack {
+                        Text(sub.name)
+                        Spacer()
+                        paymentStatus(for: day)
+                    }
+                }
+            } header: {
+                Text(day, format: .dateTime.month().day().weekday())
+            }
         }
     }
 
@@ -50,14 +147,14 @@ struct ContentView: View {
     }
 
     private var subscriptionTab: some View {
-        let sorted = subscriptions.sorted {
-            $0.nextPaymentDate() < $1.nextPaymentDate()
-        }
-        let nearestDate = sorted.first?.nextPaymentDate()
+        let sorted = subscriptions.sorted { $0.nextPaymentDate() < $1.nextPaymentDate() }
+        let displayed = filterCategory == nil ? sorted : sorted.filter { $0.category?.name == filterCategory }
+        let nearestDate = displayed.first?.nextPaymentDate()
+        let availableCategories = Array(Set(subscriptions.compactMap { $0.category?.name })).sorted()
 
         return NavigationStack {
             List {
-                if sorted.isEmpty {
+                if subscriptions.isEmpty {
                     VStack(spacing: 12) {
                         Image(systemName: "list.bullet")
                             .font(.largeTitle)
@@ -74,36 +171,46 @@ struct ContentView: View {
                     .padding(.vertical, 24)
                 } else {
                     Section("결제 예정순") {
-                        ForEach(sorted) { subscription in
+                        if displayed.isEmpty {
+                            Text("해당 카테고리의 구독이 없어요")
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(displayed) { subscription in
                             let nextDate = subscription.nextPaymentDate()
 
                             Button {
                                 editing = subscription
                             } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    if nextDate == nearestDate {
-                                        Text("가장 가까운 결제")
-                                            .font(.caption.bold())
-                                            .foregroundStyle(accent)
+                                HStack(alignment: .center, spacing: 10) {
+                                    Circle()
+                                        .fill(urgencyColor(for: nextDate))
+                                        .frame(width: 8, height: 8)
+
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        if nextDate == nearestDate {
+                                            Text("가장 가까운 결제")
+                                                .font(.caption.bold())
+                                                .foregroundStyle(accent)
+                                        }
+
+                                        Text(subscription.name)
+                                            .font(.headline)
+
+                                        Text("\(subscription.isYearly ? "매년" : "매월") \(subscription.fee.formatted())원")
+                                            .monospacedDigit()
+
+                                        Text(nextDate, style: .date)
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
                                     }
-
-                                    Text(subscription.name)
-                                        .font(.headline)
-
-                                    Text("\(subscription.isYearly ? "매년" : "매월") \(subscription.fee.formatted())원")
-                                        .monospacedDigit()
-
-                                    Text(nextDate, style: .date)
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
+                                    .foregroundStyle(.primary)
+                                    .padding(.vertical, 4)
                                 }
-                                .foregroundStyle(.primary)
-                                .padding(.vertical, 4)
                             }
                         }
                         .onDelete { offsets in
                             for index in offsets {
-                                context.delete(sorted[index])
+                                context.delete(displayed[index])
                             }
                         }
                     }
@@ -112,11 +219,33 @@ struct ContentView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("SubTrack")
             .toolbar {
-                if !sorted.isEmpty {
-                    Button {
-                        adding = true
-                    } label: {
-                        Label("구독 추가", systemImage: "plus")
+                ToolbarItem(placement: .primaryAction) {
+                    HStack {
+                        if !availableCategories.isEmpty {
+                            Menu {
+                                Button {
+                                    filterCategory = nil
+                                } label: {
+                                    Label("전체", systemImage: filterCategory == nil ? "checkmark" : "")
+                                }
+                                ForEach(availableCategories, id: \.self) { cat in
+                                    Button {
+                                        filterCategory = cat
+                                    } label: {
+                                        Label(cat, systemImage: filterCategory == cat ? "checkmark" : "")
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: filterCategory == nil
+                                      ? "line.3.horizontal.decrease"
+                                      : "line.3.horizontal.decrease.circle.fill")
+                            }
+                        }
+                        if !subscriptions.isEmpty {
+                            Button { adding = true } label: {
+                                Label("구독 추가", systemImage: "plus")
+                            }
+                        }
                     }
                 }
             }
@@ -130,108 +259,109 @@ struct ContentView: View {
     }
 
     private var scheduleTab: some View {
-        let days = weekDays
-        let visibleDays = days.filter { selectedDay == nil || $0 == selectedDay }
+        let payDays = paymentDaysInMonth
+        let calDays = calendarDays
+        let weeks = stride(from: 0, to: calDays.count, by: 7).map {
+            Array(calDays[$0..<min($0 + 7, calDays.count)])
+        }
+        let wDays = weekDays
+        let wPayDays = paymentDaysInWeek
 
         return NavigationStack {
             List {
                 Section {
-                    HStack {
-                        Button {
-                            moveWeek(by: -1)
-                        } label: {
-                            Label("이전 주", systemImage: "chevron.left")
-                                .labelStyle(.iconOnly)
-                        }
-
-                        Spacer()
-
-                        Button("이번 주") {
-                            weekOffset = 0
-                            selectedDay = nil
-                        }
-
-                        Spacer()
-
-                        Button {
-                            moveWeek(by: 1)
-                        } label: {
-                            Label("다음 주", systemImage: "chevron.right")
-                                .labelStyle(.iconOnly)
-                        }
+                    Picker("보기", selection: $showWeekly) {
+                        Text("월간").tag(false)
+                        Text("주간").tag(true)
                     }
-                    .buttonStyle(.borderless)
-
-                    HStack(spacing: 4) {
-                        ForEach(days, id: \.self) { day in
-                            Button {
-                                selectedDay = selectedDay == day ? nil : day
-                            } label: {
-                                VStack(spacing: 4) {
-                                    Text(day, format: .dateTime.weekday(.narrow))
-                                        .font(.caption)
-
-                                    Text(day, format: .dateTime.day())
-                                        .font(.subheadline.weight(.semibold))
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .foregroundStyle(selectedDay == day ? accent : Color.primary)
-                                .background(
-                                    selectedDay == day ? accent.opacity(0.14) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 8)
-                                )
-                            }
-                        }
-                    }
-                    .buttonStyle(.borderless)
-
-                    if selectedDay != nil {
-                        Button("주 전체 보기") { selectedDay = nil }
-                    }
+                    .pickerStyle(.segmented)
                 }
 
-                ForEach(visibleDays, id: \.self) { day in
-                    let payments = subscriptions.filter { subscription in
-                        Subscription.paymentDate(
-                            from: subscription.firstPayment,
-                            isYearly: subscription.isYearly,
-                            onOrAfter: day,
-                            includeFirst: true
-                        ) == day
+                if showWeekly {
+                    Section {
+                        HStack {
+                            Button { weekOffset -= 1 } label: { Image(systemName: "chevron.left") }
+                            Spacer()
+                            Button("이번 주") { weekOffset = 0 }
+                            Spacer()
+                            Button { weekOffset += 1 } label: { Image(systemName: "chevron.right") }
+                        }
+                        .buttonStyle(.borderless)
                     }
 
                     Section {
-                        if payments.isEmpty {
-                            Text("결제 일정 없음")
-                                .foregroundStyle(.secondary)
-                        }
-
-                        ForEach(payments) { subscription in
-                            HStack {
-                                Text(subscription.name)
-                                Spacer()
-                                paymentStatus(for: day)
+                        VStack(spacing: 0) {
+                            weekdayHeader
+                            HStack(spacing: 0) {
+                                ForEach(wDays, id: \.self) { day in
+                                    calendarCell(day: day, hasPayment: wPayDays.contains(day))
+                                }
                             }
                         }
-                    } header: {
-                        Text(day, format: .dateTime.month().day().weekday())
+                    }
+
+                    if wPayDays.isEmpty {
+                        Section {
+                            Text("이번 주 결제 일정이 없어요").foregroundStyle(.secondary)
+                        }
+                    } else {
+                        paymentSections(for: wPayDays)
+                    }
+                } else {
+                    Section {
+                        HStack {
+                            Button { moveMonth(by: -1) } label: { Image(systemName: "chevron.left") }
+                            Spacer()
+                            Text(String(format: "%d. %02d", selectedYear, selectedMonth)).font(.headline)
+                            Spacer()
+                            Button { moveMonth(by: 1) } label: { Image(systemName: "chevron.right") }
+                        }
+                        .buttonStyle(.borderless)
+                    }
+
+                    Section {
+                        VStack(spacing: 0) {
+                            weekdayHeader
+                            ForEach(weeks.indices, id: \.self) { wi in
+                                HStack(spacing: 0) {
+                                    ForEach(0..<7, id: \.self) { di in
+                                        if let day = weeks[wi][di] {
+                                            calendarCell(day: day, hasPayment: payDays.contains(day))
+                                        } else {
+                                            Color.clear.frame(maxWidth: .infinity, minHeight: 40)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if payDays.isEmpty {
+                        Section {
+                            Text("\(selectedMonth)월 결제 일정이 없어요").foregroundStyle(.secondary)
+                        }
+                    } else {
+                        paymentSections(for: payDays)
                     }
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("주간 결제 일정")
+            .navigationTitle("결제 일정")
         }
     }
 
-    private func moveWeek(by amount: Int) {
-        weekOffset += amount
-        selectedDay = nil
+    private func moveMonth(by amount: Int) {
+        var m = selectedMonth + amount
+        var y = selectedYear
+        if m < 1 { m = 12; y -= 1 }
+        else if m > 12 { m = 1; y += 1 }
+        selectedMonth = m
+        selectedYear = y
     }
 
     @ViewBuilder
     private func paymentStatus(for day: Date) -> some View {
-        let today = calendar.startOfDay(for: .now)
-        let difference = calendar.dateComponents([.day], from: today, to: day).day ?? 0
+        let difference = daysUntil(day)
 
         if difference < 0 {
             Text("예정일 지남").foregroundStyle(.red)
@@ -243,15 +373,13 @@ struct ContentView: View {
     }
 
     private var costTab: some View {
-        let grouped = Dictionary(grouping: subscriptions) {
-            $0.category?.name ?? "미분류"
-        }
+        let activeCategories = categories.filter { !$0.subscriptions.isEmpty }
 
         return NavigationStack {
             List {
                 Section {
                     VStack(spacing: 8) {
-                        Text("월평균 구독료")
+                        Text("월 구독료 합계")
                             .font(.subheadline.weight(.semibold))
 
                         Text("\(monthlyTotal, format: .number.precision(.fractionLength(0)))원")
@@ -272,15 +400,22 @@ struct ContentView: View {
                     costRow("연간 예상액", amount: monthlyTotal * 12)
                 }
 
-                Section("분류별 월평균") {
-                    if grouped.isEmpty {
+                Section("분류별 현황") {
+                    if activeCategories.isEmpty {
                         Text("구독을 추가하면 여기에 표시돼요.")
                             .foregroundStyle(.secondary)
                     }
-
-                    ForEach(grouped.keys.sorted(), id: \.self) { name in
-                        let total = (grouped[name] ?? []).reduce(0) { $0 + $1.monthlyFee }
-                        costRow(name, amount: total)
+                    ForEach(activeCategories) { cat in
+                        let monthlySum = cat.subscriptions.reduce(0.0) { $0 + $1.monthlyFee }
+                        LabeledContent(cat.name) {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text("\(Int(monthlySum.rounded()))원/월")
+                                    .monospacedDigit()
+                                Text("\(cat.subscriptions.count)개")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
             }
@@ -303,14 +438,13 @@ private struct SubscriptionForm: View {
     @Query private var categories: [Category]
 
     private let subscription: Subscription?
-    private let categoryNames = ["기타", "영상", "음악", "쇼핑", "클라우드", "AI"]
 
     @State private var selectedPlan = -1
+    @State private var showingPlanPicker = false
     @State private var name: String
     @State private var feeText: String
     @State private var isYearly: Bool
     @State private var firstPayment: Date
-    @State private var categoryName: String
 
     init(subscription: Subscription? = nil) {
         self.subscription = subscription
@@ -318,7 +452,6 @@ private struct SubscriptionForm: View {
         _feeText = State(initialValue: subscription.map { String($0.fee) } ?? "")
         _isYearly = State(initialValue: subscription?.isYearly ?? false)
         _firstPayment = State(initialValue: subscription?.firstPayment ?? .now)
-        _categoryName = State(initialValue: subscription?.category?.name ?? "기타")
     }
 
     private var cleanName: String {
@@ -329,42 +462,17 @@ private struct SubscriptionForm: View {
         NavigationStack {
             Form {
                 if subscription == nil {
-                    Picker("서비스 · 요금제", selection: $selectedPlan) {
-                        Text("직접 입력").tag(-1)
-
-                        ForEach(Plan.presets.indices, id: \.self) { index in
-                            Text(Plan.presets[index].name).tag(index)
+                    Button { showingPlanPicker = true } label: {
+                        LabeledContent("서비스 · 요금제") {
+                            Text(selectedPlan >= 0 ? Plan.presets[selectedPlan].name : "선택")
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .onChange(of: selectedPlan) { _, index in
-                        if index == -1 {
-                            name = ""
-                            feeText = ""
-                            isYearly = false
-                            categoryName = "기타"
-                        } else {
-                            let plan = Plan.presets[index]
-                            name = plan.name
-                            feeText = String(plan.fee)
-                            isYearly = plan.isYearly
-                            categoryName = "영상"
-                        }
-                    }
+                    .foregroundStyle(.primary)
                 }
 
                 if selectedPlan == -1 {
-                    TextField("서비스명", text: $name)
-
-                    Picker("결제 주기", selection: $isYearly) {
-                        Text("매월").tag(false)
-                        Text("매년").tag(true)
-                    }
-
-                    Picker("분류", selection: $categoryName) {
-                        ForEach(categoryNames, id: \.self) { category in
-                            Text(category).tag(category)
-                        }
-                    }
+                    TextField("직접 입력", text: $name)
                 }
 
                 LabeledContent(isYearly ? "연 결제 금액(원)" : "월 결제 금액(원)") {
@@ -377,6 +485,13 @@ private struct SubscriptionForm: View {
                     Text("참고 가격이에요. 실제 결제 금액에 맞게 수정할 수 있어요.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+
+                if selectedPlan == -1 {
+                    Picker("결제 주기", selection: $isYearly) {
+                        Text("매월").tag(false)
+                        Text("매년").tag(true)
+                    }
                 }
 
                 DatePicker(
@@ -403,17 +518,36 @@ private struct SubscriptionForm: View {
                         .disabled(cleanName.isEmpty || (Int(feeText) ?? -1) < 0)
                 }
             }
+            .sheet(isPresented: $showingPlanPicker) {
+                PlanPickerSheet(currentSelection: selectedPlan) { index in
+                    selectedPlan = index
+                    if index >= 0 {
+                        let plan = Plan.presets[index]
+                        name = plan.name
+                        feeText = String(plan.fee)
+                        isYearly = plan.isYearly
+                    } else {
+                        name = ""
+                        feeText = ""
+                        isYearly = false
+                    }
+                }
+            }
         }
     }
 
     private func save() {
         guard !cleanName.isEmpty, let fee = Int(feeText), fee >= 0 else { return }
 
+        let resolvedCategoryName = selectedPlan >= 0
+            ? Plan.presets[selectedPlan].category
+            : Plan.autoCategory(for: cleanName)
+
         let category: Category
-        if let existing = categories.first(where: { $0.name == categoryName }) {
+        if let existing = categories.first(where: { $0.name == resolvedCategoryName }) {
             category = existing
         } else {
-            category = Category(name: categoryName)
+            category = Category(name: resolvedCategoryName)
             context.insert(category)
         }
 
@@ -434,6 +568,79 @@ private struct SubscriptionForm: View {
         }
 
         dismiss()
+    }
+}
+
+private struct PlanPickerSheet: View {
+    let currentSelection: Int
+    let onSelect: (Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var searchText = ""
+
+    private var filteredGroups: [(service: String, indices: [Int])] {
+        guard !searchText.isEmpty else { return Plan.groupedByService }
+        let q = searchText.lowercased()
+        return Plan.groupedByService.compactMap { group in
+            let matched = group.indices.filter {
+                group.service.lowercased().contains(q) ||
+                Plan.presets[$0].planName.lowercased().contains(q)
+            }
+            return matched.isEmpty ? nil : (service: group.service, indices: matched)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Button {
+                    onSelect(-1)
+                    dismiss()
+                } label: {
+                    HStack {
+                        Text("직접 입력")
+                        Spacer()
+                        if currentSelection == -1 {
+                            Image(systemName: "checkmark").foregroundStyle(.tint)
+                        }
+                    }
+                }
+                .foregroundStyle(.primary)
+
+                let groups = filteredGroups
+                ForEach(groups.indices, id: \.self) { gi in
+                    Section(groups[gi].service) {
+                        ForEach(groups[gi].indices, id: \.self) { index in
+                            Button {
+                                onSelect(index)
+                                dismiss()
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(Plan.presets[index].planName)
+                                        Text("\(Plan.presets[index].fee.formatted())원")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if currentSelection == index {
+                                        Image(systemName: "checkmark").foregroundStyle(.tint)
+                                    }
+                                }
+                            }
+                            .foregroundStyle(.primary)
+                        }
+                    }
+                }
+            }
+            .searchable(text: $searchText, prompt: "서비스 검색")
+            .navigationTitle("요금제 선택")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("취소") { dismiss() }
+                }
+            }
+        }
     }
 }
 

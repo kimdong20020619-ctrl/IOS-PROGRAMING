@@ -1,0 +1,9 @@
+# macOS
+.DS_Store
+__MACOSX/
+
+# Xcode 개인 설정
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/

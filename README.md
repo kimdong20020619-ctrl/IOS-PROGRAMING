@@ -12,6 +12,12 @@
 
 ---
 
+## 시연 영상
+
+- 링크: (업로드 후 추가)
+
+---
+
 ## 개발 환경
 
 | 항목 | 내용 |
@@ -80,7 +86,7 @@
 Category ↔ Subscription 사이에 SwiftData `@Relationship`을 양방향으로 선언합니다.
 
 ```swift
-// Category.swift
+// Subscription.swift — Category 모델
 @Relationship(deleteRule: .nullify, inverse: \Subscription.category)
 var subscriptions: [Subscription] = []
 ```

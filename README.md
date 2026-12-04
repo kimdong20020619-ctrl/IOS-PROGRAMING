@@ -123,7 +123,7 @@ StudyBuddyMini/
 - **반복 결제일 계산**: `Subscription.paymentDate(from:isYearly:onOrAfter:)` 정적 함수.  
   `Calendar.date(byAdding:)` 로 첫 결제일 기준 N회차를 계산해 2월 말일 문제 없이 원래 결제일을 유지합니다.
 - **자동 카테고리**: 서비스명 키워드 매칭으로 영상·음악·클라우드·AI·쇼핑·기타 자동 분류.  
-  "유튜브 뮤직" 오분류 방지를 위해 음악 키워드를 영상보다 먼저 검사합니다.
+  음악 → 영상 → 클라우드 → AI → 쇼핑 순서로 검사해 처음 맞는 카테고리를 쓰고, 맞는 키워드가 없으면 '기타'로 분류합니다.
 - **코드 재사용**: 월간·주간 캘린더의 요일 헤더, 날짜 셀, 결제 섹션 목록을 공통 헬퍼(`weekdayHeader`, `calendarCell`, `paymentSections`)로 추출했습니다.
 
 ---

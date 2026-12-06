@@ -33,7 +33,8 @@
 ## 주요 기능
 
 ### 구독 탭
-- 등록된 구독 목록을 **다음 결제일 순**으로 정렬
+- 툴바의 + 버튼으로 구독 추가, 항목을 눌러 수정, 밀어서 삭제 (SwiftData CRUD)
+- 등록된 구독 목록을 **다음 결제일순**으로 정렬
 - 결제일 임박도를 **색상 도트**로 표시 (주황: 3일 이내, 없음: 여유)
 - 카테고리별 **필터** 메뉴
 - 26개 실제 요금제 프리셋 선택 (넷플릭스, 유튜브 프리미엄, 티빙 등)
@@ -62,7 +63,7 @@
 
 `urgencyColor(for:)`에는 남은 날이 0보다 작으면 빨강을 반환하는 분기도 있습니다. 하지만 목록은 `nextPaymentDate()`로 오늘 이후의 다음 결제일만 넘기기 때문에 현재 빨간 점은 나오지 않습니다. 지난 예정일 표시는 발표자료에 개선할 점으로 정리했습니다.
 
-목록의 점은 오늘과 1~3일 남은 날을 같은 주황으로 표시하므로, 오늘과 내일을 색으로 나누지는 않습니다. 일정 탭의 결제 목록은 `paymentStatus(for:)`로 '예정일 지남'(빨강), '오늘 예정', 'N일 남음' 문구를 따로 표시합니다.
+목록의 점은 오늘과 1~3일 남은 날을 같은 주황으로 표시하므로, 오늘과 내일을 색으로 나누지는 않습니다. 일정 탭의 결제 목록은 `paymentStatus(for:)`로 '예정일 지남'(빨강), '오늘 예정', 'N일 남음'(1~3일 남았을 때) 문구를 따로 표시합니다.
 
 구현 위치: `ContentView.swift`의 `urgencyColor(for:)`, `paymentStatus(for:)`
 
@@ -79,7 +80,7 @@
 
 ### E2 (난이도 2) 도메인별 구독료 계산
 - 월 결제는 그대로, 연 결제(`isYearly`)는 ÷12 환산하여 `monthlyFee` 산출
-- 카테고리 모델과 `@Relationship`을 통해 `cat.subscriptions.reduce(monthlyFee)` 집계
+- 카테고리 모델과 `@Relationship`을 통해 카테고리별로 `cat.subscriptions.reduce(0.0) { $0 + $1.monthlyFee }` 집계
 
 구현 위치: `Subscription.swift`의 `var monthlyFee: Double`  
 `ContentView.swift`의 `costTab`
@@ -87,7 +88,7 @@
 ---
 
 ### E3 (난이도 3) @Relationship 명시적 선언
-Category와 Subscription 사이에 SwiftData `@Relationship`을 양방향으로 선언합니다.
+Category 쪽에 SwiftData `@Relationship`을 선언하고 `inverse`로 Subscription의 `category`를 지정해 두 모델을 양방향으로 연결합니다.
 
 ```swift
 // Subscription.swift의 Category 모델

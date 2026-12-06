@@ -139,7 +139,7 @@ StudyBuddyMini/
 
 ## AI 어시스턴트 사용 기록
 
-- 사용 도구: Claude (Sonnet 4.6, 앱 구현과 README 작성, 커밋 기록의 Co-Authored-By 기준), Claude Code (제출 준비)
+- 사용 도구: Claude (Sonnet 4.6, 앱 구현과 README 작성), Claude Code (제출 준비)
 - 사용 방식: 주제와 기능은 직접 정했고, 수업에서 배운 내용을 바탕으로 어떤 코드를 쓸지 AI와 대화하며 구현했습니다. 이후 AI로 코드를 최적화했고, 수정이 필요한 부분은 제가 의견을 내서 고쳤습니다.
 
 | 단계 | 질문 | 받은 코드 | 직접 수정한 부분 |

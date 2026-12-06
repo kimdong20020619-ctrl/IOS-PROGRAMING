@@ -10,6 +10,8 @@
 **SubTrack**은 넷플릭스, 유튜브 프리미엄 등 반복 결제 구독 서비스를 한눈에 관리할 수 있는 iOS 앱입니다.  
 결제일이 임박한 항목을 색상으로 강조하고, 월간과 주간 캘린더로 일정을 시각화하며, 카테고리별 구독료 현황을 제공합니다.
 
+계약서 콘셉트에 적었던 결제 전 미리 알림, 무료체험 종료일 관리, 결제 경로 차액 비교, 중복 구독 정리는 이번 구현에 포함하지 못했습니다.
+
 ---
 
 ## 시연 영상
@@ -33,7 +35,7 @@
 ## 주요 기능
 
 ### 구독 탭
-- 툴바의 + 버튼으로 구독 추가, 항목을 눌러 수정, 밀어서 삭제 (SwiftData CRUD)
+- 구독이 없을 때는 '첫 구독 추가' 버튼, 구독이 있으면 툴바의 + 버튼으로 추가, 항목을 눌러 수정, 밀어서 삭제 (SwiftData CRUD)
 - 등록된 구독 목록을 **다음 결제일순**으로 정렬
 - 결제일 임박도를 **색상 도트**로 표시 (주황: 3일 이내, 없음: 여유)
 - 카테고리별 **필터** 메뉴
@@ -74,7 +76,7 @@
 - 구독 탭 툴바에 `Menu`로 카테고리 필터 제공 (전체, 영상, 음악 등)
 - 일정 탭 상단 세그먼트 Picker로 월간과 주간 전환
 
-구현 위치: `ContentView.swift`의 `subscriptionTab` 툴바와 `scheduleTab` Picker
+구현 위치: `ContentView.swift`의 `subscriptionTab`(정렬과 필터 150~151행, 툴바 `Menu`)과 `scheduleTab` Picker
 
 ---
 
@@ -96,7 +98,9 @@ Category 쪽에 SwiftData `@Relationship`을 선언하고 `inverse`로 Subscript
 var subscriptions: [Subscription] = []
 ```
 
-Category 삭제 시 연결된 Subscription의 `category`는 nil로 설정(`nullify`)됩니다.
+Category 삭제 시 연결된 Subscription의 `category`는 nil로 설정(`nullify`)됩니다. 현재 화면에는 카테고리를 삭제하는 기능이 없어 이 규칙은 모델 수준에서 정해 둔 것입니다.
+
+요약 대시보드: 구독료 탭(`costTab`)이 관계로 연결된 `cat.subscriptions`를 이용해 카테고리별 구독 개수와 월 금액을 집계합니다.
 
 구현 위치: `Subscription.swift`의 `Category` 모델
 

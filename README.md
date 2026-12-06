@@ -110,6 +110,7 @@ Category 삭제 시 연결된 Subscription의 `category`는 nil로 설정(`nulli
 
 ```
 StudyBuddyMini/
+├── README.md
 ├── StudyBuddyMini.xcodeproj/
 └── StudyBuddyMini/
     ├── StudyBuddyMiniApp.swift   # 앱 진입점, modelContainer 설정

@@ -62,7 +62,9 @@
 
 `urgencyColor(for:)`에는 남은 날이 0보다 작으면 빨강을 반환하는 분기도 있습니다. 하지만 목록은 `nextPaymentDate()`로 오늘 이후의 다음 결제일만 넘기기 때문에 현재 빨간 점은 나오지 않습니다. 지난 예정일 표시는 발표자료에 개선할 점으로 정리했습니다.
 
-구현 위치: `ContentView.swift`의 `urgencyColor(for:)`
+목록의 점은 오늘과 1~3일 남은 날을 같은 주황으로 표시하므로, 오늘과 내일을 색으로 나누지는 않습니다. 일정 탭의 결제 목록은 `paymentStatus(for:)`로 '예정일 지남'(빨강), '오늘 예정', 'N일 남음' 문구를 따로 표시합니다.
+
+구현 위치: `ContentView.swift`의 `urgencyColor(for:)`, `paymentStatus(for:)`
 
 ---
 
@@ -122,7 +124,7 @@ StudyBuddyMini/
 
 ## 주요 구현 포인트
 
-- **반복 결제일 계산**: `Subscription.paymentDate(from:isYearly:onOrAfter:)` 정적 함수.  
+- **반복 결제일 계산**: `Subscription.paymentDate(from:isYearly:onOrAfter:includeFirst:)` 정적 함수.  
   `Calendar.date(byAdding:)` 로 첫 결제일 기준 N회차를 계산해 2월 말일 문제 없이 원래 결제일을 유지합니다.
 - **자동 카테고리**: 서비스명 키워드 매칭으로 영상, 음악, 클라우드, AI, 쇼핑, 기타로 자동 분류.  
   음악, 영상, 클라우드, AI, 쇼핑 순서로 검사해 처음 맞는 카테고리를 쓰고, 맞는 키워드가 없으면 '기타'로 분류합니다.
